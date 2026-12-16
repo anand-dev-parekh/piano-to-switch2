@@ -9,8 +9,8 @@ Packet format (11 bytes), must match main.cpp on the ESP32:
 
 import struct
 
-# Run `ls /dev/cu.*` with the ESP32 plugged in and paste the new one here.
-SERIAL_PORT = "/dev/cu.usbserial-XXXX"
+# The board's UART/COM port. If it changes, run `ls /dev/cu.*` and paste the new name here.
+SERIAL_PORT = "/dev/cu.usbmodem5CE52138101"
 BAUD = 921600                      # must match main.cpp
 HEARTBEAT_S = 0.1                  # resend state periodically in case a byte is lost
 

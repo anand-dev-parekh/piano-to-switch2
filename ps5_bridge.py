@@ -30,8 +30,8 @@ from packet import BAUD, BIT, BUTTONS, HEARTBEAT_S, SERIAL_PORT, pack
 
 # ---- Config -------------------------------------------------------------
 
-POLL_S = 0.004             # 250 checks per second
-STICK_DEADZONE = 0.08      # ignore tiny off-center readings from a resting stick
+POLL_S = 0.001             # pause between checks (about 700 checks per second)
+STICK_DEADZONE = 0.04      # ignore tiny off-center readings from a resting stick
 TRIGGER_THRESHOLD = 0.3    # L2/R2 are analog, ZL/ZR are on/off
 
 # ---- PS5 mapping --------------------------------------------------------

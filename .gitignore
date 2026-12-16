@@ -1,2 +1,7 @@
 __pycache__/
 .venv/
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/.cache/

@@ -1,0 +1,5 @@
+dependencies:
+  idf: ">=6.1"
+  espp/switch2_pro: "~1.5.1"
+  espp/nvs: "~1.5.1"
+  espp/logger: "~1.5.1"

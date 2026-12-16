@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+set(COMPONENTS "main esptool_py" CACHE STRING "Only build what main needs")
+project(keycon)
+set(CMAKE_CXX_STANDARD 23)
