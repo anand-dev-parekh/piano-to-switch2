@@ -10,7 +10,7 @@ dependencies:
       require: private
       version: '>=5.0'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.5.1
   espp/ble_gatt_server:
@@ -32,7 +32,7 @@ dependencies:
       require: private
       version: '>=5.4'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.5.1
   espp/cli:
@@ -88,35 +88,25 @@ dependencies:
       type: service
     version: 1.5.1
   espp/switch2_pro:
-    component_hash: 4de80fcacfda0b8a33fdc3730c9663c07ac21f10ba609054d92c29dbd6ff802f
+    component_hash: 91228eb01d4f6d1f544ad2bec22a2ea2db4a710202efa8d7d7d49337baa6fb00
     dependencies:
-    - name: espp/base_component
-      registry_url: https://components.espressif.com
-      require: private
-      version: '>=1.0'
+    - name: idf
+      version: '>=5.5'
+    - name: h2zero/esp-nimble-cpp
+      version: '>=2.6.0'
     - name: espp/ble_gatt_server
-      registry_url: https://components.espressif.com
-      require: private
       version: '>=1.3.11'
+    - name: espp/base_component
+      version: '>=1.0'
     - name: espp/nvs
-      registry_url: https://components.espressif.com
-      require: private
       version: '>=1.3.11'
     - name: espp/timer
-      registry_url: https://components.espressif.com
-      require: private
       version: '>=1.0'
-    - name: h2zero/esp-nimble-cpp
-      registry_url: https://components.espressif.com
-      require: private
-      version: '>=2.6.0'
-    - name: idf
-      require: private
-      version: '>=5.5'
     source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.5.1
+      git: https://github.com/anand-dev-parekh/espp.git
+      path: components/switch2_pro
+      type: git
+    version: f7f0403cc61ae14fdff7a5936dddeb49ea086623
   espp/task:
     component_hash: 5ee5a404719832350a135e6e05f3e923d8bbc37642e581e9ea942ee21146f32c
     dependencies:
@@ -142,7 +132,7 @@ dependencies:
       require: private
       version: '>=5.0'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.5.1
   h2zero/esp-nimble-cpp:
@@ -166,7 +156,7 @@ dependencies:
       - if: target in [esp32p4]
       version: '>=5.3.0'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 2.6.0
   idf:
@@ -178,6 +168,6 @@ direct_dependencies:
 - espp/nvs
 - espp/switch2_pro
 - idf
-manifest_hash: f65ac75bb970634ecd33dfbd604639ac90f32be7a7da6e82241d94c76853663d
+manifest_hash: f028ee40810c4f4baddb072996d48225f42482aa6f130852d51897cd386d3fbf
 target: esp32s3
 version: 3.0.0

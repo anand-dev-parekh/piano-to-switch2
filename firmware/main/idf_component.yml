@@ -1,5 +1,11 @@
 dependencies:
   idf: ">=6.1"
-  espp/switch2_pro: "~1.5.1"
+  # Our fork of espp: v1.5.1's switch2_pro plus the on_rumble callback. Pinned to one
+  # commit: to take a newer one, change the hash and run `idf.py update-dependencies`.
+  # Once espp itself has on_rumble, go back to a plain version like the two below.
+  espp/switch2_pro:
+    git: https://github.com/anand-dev-parekh/espp.git
+    path: components/switch2_pro
+    version: f7f0403cc61ae14fdff7a5936dddeb49ea086623
   espp/nvs: "~1.5.1"
   espp/logger: "~1.5.1"
