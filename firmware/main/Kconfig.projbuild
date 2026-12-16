@@ -1,0 +1,11 @@
+menu "keycon"
+
+    config KEYCON_RUMBLE
+        bool "Rumble"
+        default y
+        help
+            Read the rumble data the Switch sends and pass it to the Mac, which
+            plays it on the PS5 controller. Turn off to leave all rumble code
+            out of the firmware.
+
+endmenu

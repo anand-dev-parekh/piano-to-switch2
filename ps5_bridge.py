@@ -8,7 +8,9 @@ a time: only one program can own the serial port.
 Setup:
     pip install -r requirements.txt
     python3 ps5_bridge.py --dry-run    # no ESP32 needed: print buttons and packets
+    python3 ps5_bridge.py --test-rumble  # no ESP32 needed: buzz the controller
     python3 ps5_bridge.py              # set SERIAL_PORT in packet.py first
+    python3 ps5_bridge.py --no-rumble  # same, but ignore the game's rumble
 """
 
 import math
@@ -26,13 +28,17 @@ import pygame
 import serial
 from pygame._sdl2 import controller as sdl_controller
 
-from packet import BAUD, BIT, BUTTONS, HEARTBEAT_S, SERIAL_PORT, pack
+from packet import BAUD, BIT, BUTTONS, HEARTBEAT_S, SERIAL_PORT, RumbleParser, pack
 
 # ---- Config -------------------------------------------------------------
 
 POLL_S = 0.001             # pause between checks (about 700 checks per second)
 STICK_DEADZONE = 0.04      # ignore tiny off-center readings from a resting stick
 TRIGGER_THRESHOLD = 0.3    # L2/R2 are analog, ZL/ZR are on/off
+
+RUMBLE_GAIN = 0.7          # raise for stronger rumble, lower for weaker
+RUMBLE_FULL = 227          # value from the board that means full strength (SDL's limit for real Switch 2 controllers)
+RUMBLE_MS = 250            # stop by itself if the board goes quiet (it repeats every 100 ms)
 
 # ---- PS5 mapping --------------------------------------------------------
 # SDL names buttons by Xbox position (its A is the bottom button, PS5 Cross).
@@ -90,6 +96,15 @@ def read_state(pad):
     return (buttons, *left, *right)
 
 
+def rumble_strength(value):
+    """0..255 from the board -> 0..1 for the controller.
+
+    Most game rumble is only a few percent of full strength, too faint to feel if
+    passed on directly. The square root lifts weak rumble more than strong.
+    """
+    return min(1.0, RUMBLE_GAIN * math.sqrt(value / RUMBLE_FULL))
+
+
 def find_controller():
     for i in range(sdl_controller.get_count()):
         if sdl_controller.is_controller(i):
@@ -97,8 +112,33 @@ def find_controller():
     return None
 
 
+def test_rumble():
+    """Buzz each motor once, to check the Mac -> controller half on its own."""
+    pygame.display.init()
+    sdl_controller.init()
+    pygame.event.pump()
+    pad = find_controller()
+    if pad is None:
+        sys.exit("No controller found. Plug it in over USB and try again.")
+    print(f"Connected: {pad.name}", flush=True)
+    try:
+        for label, low, high in (("LOW (deep rumble)", 1.0, 0.0), ("HIGH (sharp buzz)", 0.0, 1.0)):
+            accepted = pad.rumble(low, high, 500)
+            print(f"{label}: {'sent' if accepted else 'NOT accepted by the controller'}", flush=True)
+            end = time.monotonic() + 1.0    # 0.5 s of rumble, then 0.5 s of quiet
+            while time.monotonic() < end:
+                pygame.event.pump()         # SDL stops the rumble on time from in here
+                time.sleep(0.01)
+    finally:
+        pad.stop_rumble()
+        pad.quit()
+
+
 def main():
+    if "--test-rumble" in sys.argv[1:]:
+        return test_rumble()
     dry_run = "--dry-run" in sys.argv[1:]
+    use_rumble = not dry_run and "--no-rumble" not in sys.argv[1:]
     ser = None if dry_run else serial.Serial(SERIAL_PORT, BAUD, timeout=0)
 
     pygame.display.init()       # SDL's event pump needs this, even with no window
@@ -111,6 +151,8 @@ def main():
     pad = None
     last_packet = None
     last_sent = 0.0
+    rumble_parser = RumbleParser()
+    rumbling = False
 
     def send(state):
         nonlocal last_packet, last_sent
@@ -128,6 +170,18 @@ def main():
                   f"packet={packet.hex(' ')}  held={held}", flush=True)
         last_packet, last_sent = packet, now
 
+    def play_rumble():
+        nonlocal rumbling
+        messages = rumble_parser.feed(ser.read(ser.in_waiting))
+        if not messages or not pad:
+            return
+        # Several can be waiting; play the strongest so a short hit isn't lost.
+        low = max(m[0] for m in messages)
+        high = max(m[1] for m in messages)
+        if low or high or rumbling:
+            pad.rumble(rumble_strength(low), rumble_strength(high), RUMBLE_MS)
+        rumbling = bool(low or high)
+
     try:
         while True:
             pygame.event.pump()
@@ -140,10 +194,14 @@ def main():
                 if pad:
                     print(f"Connected: {pad.name}", flush=True)
             send(read_state(pad) if pad else RELEASED)
+            if use_rumble:
+                play_rumble()
             time.sleep(POLL_S)
     except KeyboardInterrupt:
         pass
     finally:
+        if pad:
+            pad.stop_rumble()
         send(RELEASED)          # don't leave a button stuck down on the Switch
         if ser:
             ser.close()

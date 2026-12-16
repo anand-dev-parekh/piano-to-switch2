@@ -4,15 +4,18 @@
 // ps5_bridge.py) and forwards them to the Switch 2 via espp::Switch2Pro.
 //
 // Plug the Mac into the board's "UART"/"COM" port for this data (UART0, through
-// the USB-serial chip). Logs go out of the same port in the other direction, and
-// are copied to the native "USB" port. Build and flash steps: docs/flashing.md.
+// the USB-serial chip). Logs and rumble go out of the same port in the other
+// direction (logs are also copied to the native "USB" port). Build and flash steps:
+// docs/flashing.md.
 
+#include <algorithm>
 #include <cstdint>
 #include <system_error>
 
 #include "driver/uart.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "sdkconfig.h"
 
 #include "logger.hpp"
 #include "nvs.hpp"
@@ -130,6 +133,128 @@ static esp_err_t init_uart() {
   return err;
 }
 
+#if CONFIG_KEYCON_RUMBLE
+// Rumble goes the other way: Switch -> board -> Mac -> PS5 controller.
+
+struct Rumble {
+  uint16_t low = 0, high = 0;  // strength of the deep and the sharp vibration, 0..1023
+  bool operator==(const Rumble &) const = default;
+};
+static Rumble stronger(Rumble a, Rumble b) {
+  return {std::max(a.low, b.low), std::max(a.high, b.high)};
+}
+
+// `data` is what the Switch writes: byte 0 is always 0, then 16 bytes for the left
+// side and 16 for the right. A side is one header byte (0x5n, 0x6n or 0x7n for 1, 2
+// or 3 groups; n counts up) and then 5 bytes per group: two 10-bit frequencies and
+// two 10-bit strengths, packed as in SDL's EncodeHDRumble. The PS5 controller only
+// takes one low and one high strength, so keep the strongest group of either side.
+// Returns false if there is no rumble data (zeros in front of a plain command).
+static bool decode_rumble(const uint8_t *data, size_t size, Rumble &out) {
+  if (size < 33) return false;
+  bool found = false;
+  out = {};
+  for (const uint8_t *side : {data + 1, data + 17}) {
+    if ((side[0] & 0xC0) != 0x40) continue;
+    const int groups = (side[0] >> 4) & 3;
+    found = true;
+    for (int i = 0; i < groups; i++) {
+      const uint8_t *d = side + 1 + 5 * i;
+      const Rumble group{.low = static_cast<uint16_t>(d[3] >> 6 | d[4] << 2),
+                         .high = static_cast<uint16_t>(d[1] >> 2 | (d[2] & 0x0F) << 6)};
+      out = stronger(out, group);
+    }
+  }
+  return found;
+}
+
+// The Bluetooth task writes these and the main loop reads them.
+static portMUX_TYPE rumble_lock = portMUX_INITIALIZER_UNLOCKED;
+static Rumble rumble_latest, rumble_peak;  // peak: strongest since the main loop last looked
+static bool rumble_fresh = false;          // anything received since then?
+static int64_t rumble_time_us = 0;
+
+// espp receives the Switch's rumble data but has no callback for it. So we put our
+// own handler in front of espp's on those Bluetooth channels, like middleware:
+// every event still goes to espp first, unchanged (pairing uses 0x0016 too).
+class RumbleCallbacks : public NimBLECharacteristicCallbacks {
+public:
+  void install(NimBLECharacteristic *c) {
+    espp_ = c->getCallbacks();
+    c->setCallbacks(this);
+  }
+  // Runs on the Bluetooth task, so only store the result; the main loop sends it.
+  void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &conn) override {
+    espp_->onWrite(c, conn);
+    const auto value = c->getValue();
+    Rumble rumble;
+    if (!decode_rumble(value.data(), value.size(), rumble)) return;
+    const int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&rumble_lock);
+    rumble_latest = rumble;
+    rumble_peak = stronger(rumble_peak, rumble);
+    rumble_fresh = true;
+    rumble_time_us = now;
+    portEXIT_CRITICAL(&rumble_lock);
+  }
+  void onRead(NimBLECharacteristic *c, NimBLEConnInfo &conn) override { espp_->onRead(c, conn); }
+  void onSubscribe(NimBLECharacteristic *c, NimBLEConnInfo &conn, uint16_t value) override {
+    espp_->onSubscribe(c, conn, value);
+  }
+  void onStatus(NimBLECharacteristic *c, NimBLEConnInfo &conn, int code) override {
+    espp_->onStatus(c, conn, code);
+  }
+
+private:
+  NimBLECharacteristicCallbacks *espp_ = nullptr;
+};
+
+static bool install_rumble() {
+  using namespace espp::switch2;
+  static RumbleCallbacks vibration, vibration_command;
+  auto *server = NimBLEDevice::getServer();
+  auto *service = server ? server->getServiceByUUID(SERVICE2_UUID) : nullptr;
+  if (!service) return false;
+  auto *c12 = service->getCharacteristic(VIBRATION_UUID);          // rumble only
+  auto *c16 = service->getCharacteristic(VIBRATION_COMMAND_UUID);  // rumble + command
+  if (!c12 || !c16) return false;
+  vibration.install(c12);
+  vibration_command.install(c16);
+  return true;
+}
+
+static constexpr int64_t kRumbleMinUs = 10'000;       // send changes at most this often
+static constexpr int64_t kRumbleHeartbeatUs = 100'000;  // resend, in case a message got damaged
+// The Switch repeats a held rumble every ~5 ms and ends it with zeros. If it goes
+// quiet without the zeros (disconnected), stop the rumble ourselves.
+static constexpr int64_t kRumbleTimeoutUs = 200'000;
+
+// Send the current rumble to the Mac: [0xAA, 0x56, low, high, low XOR high].
+// Must match RumbleParser in packet.py. It shares the port with the text logs.
+static void send_rumble(int64_t now) {
+  static Rumble last;
+  static int64_t last_us = 0;
+  if (now - last_us < kRumbleMinUs) return;
+
+  portENTER_CRITICAL(&rumble_lock);
+  Rumble rumble = rumble_fresh ? rumble_peak : rumble_latest;
+  // (signed: a write can land just after `now` was read)
+  if (now - rumble_time_us > kRumbleTimeoutUs) rumble = {};
+  rumble_peak = {};
+  rumble_fresh = false;
+  portEXIT_CRITICAL(&rumble_lock);
+
+  if (rumble == last && now - last_us < kRumbleHeartbeatUs) return;
+  last = rumble;
+  last_us = now;
+  // Halved to fit a byte. SDL never goes above ~453 of 1023, so capping at 510 is fine.
+  const auto byte = [](uint16_t v) { return static_cast<uint8_t>(std::min<int>(v, 510) / 2); };
+  const uint8_t low = byte(rumble.low), high = byte(rumble.high);
+  const uint8_t msg[] = {0xAA, 0x56, low, high, static_cast<uint8_t>(low ^ high)};
+  uart_write_bytes(UART_NUM_0, msg, sizeof(msg));
+}
+#endif  // CONFIG_KEYCON_RUMBLE
+
 extern "C" void app_main(void) {
   espp::Logger logger({.tag = "keycon", .level = espp::Logger::Verbosity::INFO});
 
@@ -160,6 +285,11 @@ extern "C" void app_main(void) {
     logger.error("failed to initialize Switch2Pro");
     return;
   }
+#if CONFIG_KEYCON_RUMBLE
+  const bool rumble_ok = install_rumble();
+  if (rumble_ok) logger.info("rumble: on");
+  else logger.warn("rumble: channels not found, continuing without rumble");
+#endif
   logger.info("ready, waiting for packets on the UART/COM port");
 
   // Keep ONE report and mutate it. Don't reset() it per packet: that would also
@@ -205,6 +335,10 @@ extern "C" void app_main(void) {
     // espp stores this and streams it to the console every connection interval.
     fill_report(report, state, now < lr_until_us);
     controller.set_input_report(report);
+
+#if CONFIG_KEYCON_RUMBLE
+    if (rumble_ok) send_rumble(now);
+#endif
 
     if (now >= next_status_us) {
       logger.info("connected={} streaming={} packets={} buttons={:#07x} L=({:.2f},{:.2f}) R=({:.2f},{:.2f})",
