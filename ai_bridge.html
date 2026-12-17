@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switch controller</title>
+<style>
+  :root { --bg: #16181d; --panel: #22252c; --key: #343843; --text: #f2f3f5; --dim: #9aa0ab;
+          --held: #3fbf6f; --latch: #f2b544; --stop: #d9443a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.3 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
+  section { background: var(--panel); border-radius: 10px; padding: 12px; }
+  h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+
+  #video-box { position: relative; background: #000; border-radius: 10px; overflow: hidden;
+               aspect-ratio: 16 / 9; max-height: 56vh; margin: 0 auto; width: 100%; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #video-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  button { font: inherit; font-weight: 700; color: var(--text); background: var(--key);
+           border: 3px solid transparent; border-radius: 8px; min-width: 64px; min-height: 52px;
+           padding: 4px 10px; cursor: pointer; }
+  button:active { filter: brightness(1.4); }
+  button.held { background: var(--held); color: #08130c; }
+  button.latched { border-color: var(--latch); }
+  button.chosen { background: #5560d8; }
+  button.round { border-radius: 50%; width: 60px; height: 60px; min-width: 0; font-size: 22px; }
+
+  #pad { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; align-items: start; }
+  .shoulders { display: flex; gap: 8px; }
+  .cross { display: grid; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(3, 60px); gap: 4px;
+           justify-content: center; }
+  .cross button { min-width: 0; min-height: 0; padding: 0; }
+  .diamond { display: grid; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(3, 60px);
+             justify-content: center; gap: 4px; }
+  .col { display: grid; gap: 10px; justify-items: center; }
+  .label { color: var(--dim); font-size: 13px; }
+
+  #stop { background: var(--stop); font-size: 20px; width: 100%; min-height: 60px; }
+  #latch-mode.on { background: var(--latch); color: #1d1503; }
+  input[type=text] { flex: 1; min-width: 240px; font: 18px ui-monospace, Menlo, monospace; padding: 12px;
+                     background: #111317; color: var(--text); border: 1px solid #444; border-radius: 8px; }
+  #log { font: 14px ui-monospace, Menlo, monospace; margin: 0; max-height: 9em; overflow-y: auto;
+         white-space: pre-wrap; color: var(--dim); }
+  #log .error { color: #ff7b72; }
+  #status { font: 15px ui-monospace, Menlo, monospace; }
+  select { font: inherit; padding: 8px; background: var(--key); color: var(--text); border-radius: 6px; border: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div id="video-box">
+    <video id="video" autoplay muted playsinline></video>
+    <div id="video-hint">Choose a camera or capture card below</div>
+  </div>
+
+  <section>
+    <div class="row">
+      <button id="stop" onclick="post('/stop')">STOP: release everything</button>
+    </div>
+    <p id="status">Holding: nothing</p>
+  </section>
+
+  <section>
+    <h2>Controller</h2>
+    <div id="pad">
+      <div class="col">
+        <div class="shoulders"><button data-input="ZL">ZL</button><button data-input="L">L</button></div>
+        <button data-input="MINUS">− Minus</button>
+        <span class="label">Left stick</span>
+        <div class="cross" data-stick="ls"></div>
+        <span class="label">D-pad</span>
+        <div class="cross">
+          <span></span><button data-input="UP">▲</button><span></span>
+          <button data-input="LEFT">◀</button><span></span><button data-input="RIGHT">▶</button>
+          <span></span><button data-input="DOWN">▼</button><span></span>
+        </div>
+      </div>
+      <div class="col">
+        <button data-input="HOME">HOME</button>
+        <button data-input="CAPTURE">Capture</button>
+        <span class="label">Stick strength</span>
+        <div class="row">
+          <button class="strength" data-strength="-half">Half</button>
+          <button class="strength chosen" data-strength="">Full</button>
+        </div>
+      </div>
+      <div class="col">
+        <div class="shoulders"><button data-input="R">R</button><button data-input="ZR">ZR</button></div>
+        <button data-input="PLUS">+ Plus</button>
+        <span class="label">Buttons</span>
+        <div class="diamond">
+          <span></span><button class="round" data-input="X">X</button><span></span>
+          <button class="round" data-input="Y">Y</button><span></span><button class="round" data-input="A">A</button>
+          <span></span><button class="round" data-input="B">B</button><span></span>
+        </div>
+        <span class="label">Right stick</span>
+        <div class="cross" data-stick="rs"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Hold time</h2>
+    <div class="row">
+      <button class="hold chosen" data-ms="100">Tap 0.1 s</button>
+      <button class="hold" data-ms="500">0.5 s</button>
+      <button class="hold" data-ms="1000">1 s</button>
+      <button class="hold" data-ms="2000">2 s</button>
+      <button id="latch-mode" onclick="toggleLatchMode()">Latch: keep the next button held</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Command</h2>
+    <form class="row" onsubmit="sendCommand(event)">
+      <input id="command" type="text" autocomplete="off" spellcheck="false"
+             placeholder="A, wait 500, down 300, A+ls-up 800">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+
+  <section>
+    <h2>Video</h2>
+    <div class="row">
+      <select id="camera"><option value="">Camera off</option></select>
+      <button onclick="listCameras(true)">Find cameras</button>
+      <span class="label">An iPhone nearby shows up as a camera (Continuity Camera).</span>
+    </div>
+  </section>
+</main>
+
+<script>
+let holdMs = 100, strength = "", latchMode = false;
+
+// Stick pads: 8 directions around the stick click.
+const ARROWS = { "up-left": "↖", up: "▲", "up-right": "↗", left: "◀", right: "▶",
+                 "down-left": "↙", down: "▼", "down-right": "↘" };
+const ORDER = ["up-left", "up", "up-right", "left", null, "right", "down-left", "down", "down-right"];
+for (const pad of document.querySelectorAll("[data-stick]")) {
+  const side = pad.dataset.stick;
+  for (const dir of ORDER) {
+    const b = document.createElement("button");
+    if (dir) { b.textContent = ARROWS[dir]; b.dataset.stickDir = `${side}-${dir}`; }
+    else { b.textContent = side === "ls" ? "L3" : "R3"; b.dataset.input = side === "ls" ? "LSTICK" : "RSTICK"; }
+    pad.appendChild(b);
+  }
+}
+
+function inputOf(b) { return b.dataset.input || b.dataset.stickDir + strength; }
+
+for (const b of document.querySelectorAll("[data-input], [data-stick-dir]")) {
+  b.addEventListener("click", () => {
+    if (latchMode) { toggleLatchMode(); post("/latch", { input: inputOf(b) }); }
+    else post("/command", { text: `${inputOf(b)} ${holdMs}` });
+  });
+}
+
+function choose(selector, chosen) {
+  for (const b of document.querySelectorAll(selector)) b.classList.toggle("chosen", b === chosen);
+}
+for (const b of document.querySelectorAll(".hold"))
+  b.addEventListener("click", () => { holdMs = +b.dataset.ms; choose(".hold", b); });
+for (const b of document.querySelectorAll(".strength"))
+  b.addEventListener("click", () => { strength = b.dataset.strength; choose(".strength", b); });
+
+function toggleLatchMode() {
+  latchMode = !latchMode;
+  document.getElementById("latch-mode").classList.toggle("on", latchMode);
+}
+
+function sendCommand(event) {
+  event.preventDefault();
+  const box = document.getElementById("command");
+  if (box.value.trim()) post("/command", { text: box.value });
+}
+
+async function post(path, body = {}) {
+  try {
+    await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(body) });
+  } catch (e) { showOffline(); }
+  refresh();
+}
+
+// What is held right now, from the bridge.
+function stickText(name, [x, y]) { return x || y ? [`${name} (${x}, ${y})`] : []; }
+function showOffline() { document.getElementById("status").textContent = "Bridge not running"; }
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch("/state")).json(); } catch (e) { return showOffline(); }
+  const held = [...s.held, ...stickText("left stick", s.left), ...stickText("right stick", s.right)];
+  const latched = Object.entries(s.latched).map(([k, v]) => `${k} (${v}s)`);
+  document.getElementById("status").textContent =
+    `Holding: ${held.join(", ") || "nothing"}` + (latched.length ? `   Latched: ${latched.join(", ")}` : "") +
+    (s.running ? `   Running: ${s.running}` : "");
+  const log = document.getElementById("log");
+  log.replaceChildren(...s.log.map(line => {
+    const div = document.createElement("div");
+    div.textContent = line;
+    if (line.includes("error:")) div.className = "error";
+    return div;
+  }));
+  for (const b of document.querySelectorAll("[data-input]")) {
+    b.classList.toggle("held", s.held.includes(b.dataset.input));
+    b.classList.toggle("latched", b.dataset.input.toLowerCase() in s.latched);
+  }
+  for (const b of document.querySelectorAll("[data-stick-dir]")) {
+    const dir = b.dataset.stickDir;
+    b.classList.toggle("latched", dir in s.latched || `${dir}-half` in s.latched);
+  }
+}
+setInterval(refresh, 200);
+refresh();
+
+// Video: a capture card or Continuity Camera is just a camera to the browser.
+const video = document.getElementById("video"), cameraSelect = document.getElementById("camera");
+
+async function listCameras(askPermission) {
+  if (askPermission) {   // labels are hidden until the page may use a camera
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); }
+    catch (e) { document.getElementById("video-hint").textContent = `Camera blocked: ${e.message}`; return; }
+  }
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  cameraSelect.replaceChildren(new Option("Camera off", ""),
+    ...cams.map((c, i) => new Option(c.label || `Camera ${i + 1}`, c.deviceId)));
+  const saved = localStorage.getItem("camera");
+  if (saved && cams.some(c => c.deviceId === saved)) { cameraSelect.value = saved; startVideo(); }
+}
+
+async function startVideo() {
+  const id = cameraSelect.value;
+  localStorage.setItem("camera", id);
+  if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+  video.srcObject = null;
+  document.getElementById("video-hint").hidden = !!id;
+  if (!id) return;
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: id }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
+    });
+  } catch (e) {
+    document.getElementById("video-hint").hidden = false;
+    document.getElementById("video-hint").textContent = `Can't open camera: ${e.message}`;
+  }
+}
+cameraSelect.addEventListener("change", startVideo);
+listCameras(false);
+</script>
+</body>
+</html>

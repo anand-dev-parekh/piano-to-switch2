@@ -79,6 +79,28 @@ Test Input Devices**.
 | `--no-rumble` | PS5 | Turns rumble off |
 | `--test-rumble` | PS5 | Buzzes the controller. No board needed. |
 
+### From a web page (for you or an AI agent)
+
+```sh
+.venv/bin/python ai_bridge.py       # then open http://localhost:8000
+```
+
+The page shows the game and a controller you can click, so an AI agent that can see and click your
+screen can play too. It only needs `pyserial` (`pip install pyserial`), and it finds the board's port by
+itself (`--port` to pick one, `--dry-run` to try it without the board).
+
+- **Video:** click **Find cameras** and pick your HDMI capture card. A nearby iPhone also shows up as a
+  camera (Continuity Camera), which is enough for a first test.
+- **Buttons:** pick a hold time, then click a button. **Latch** keeps the next button you click held
+  until you click it again, press **STOP**, or 30 seconds pass.
+- **Commands:** type steps separated by commas, like `A, wait 500, down 300, A+ls-up 800`. A step
+  without a time is a 0.1 s tap. Sticks are `ls-` or `rs-` plus a direction (`up`, `down-left`, ...),
+  with `-half` for half tilt. Holds and waits are capped at 5 s, and a new command replaces one that is
+  still running.
+- **STOP** releases everything. So does quitting the bridge.
+
+The page only accepts requests from this Mac.
+
 ## Controls
 
 ### PS5 controller
